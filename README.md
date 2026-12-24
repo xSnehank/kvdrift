@@ -6,13 +6,14 @@
 **Does your LLM get worse on long prompts when its KV cache is compressed? Measure it, with error bars.**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/length-dark.svg">
-  <img src="docs/img/length-light.svg" width="760" alt="Probability lost on the right answer with an 8-bit cache on an RTX 5060: 1.3 points at 8k tokens, 3.2 at 32k and 5.4 at 64k">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/formats-dark.svg">
+  <img src="docs/img/formats-light.svg" width="760" alt="Qwen2.5-1.5B answers 99.4% of questions correctly uncompressed, 0.6% with fp8, 0.1% with fp8 and its own scales, 98.7% with fp8 except the first layer, and 97% with int8">
 </picture>
 
 vLLM, llama.cpp and other servers can store the KV cache in 8 or 4 bits to fit more
-tokens in memory. If that costs accuracy, nothing tells you: the server runs, the
-answers look fine, and short tests pass. vLLM once shipped an 8-bit path that scored
+tokens in memory. If that costs accuracy, nothing tells you: the server starts and
+answers as usual. Sometimes the loss is total, as above. Sometimes it is small and grows
+with the prompt, so short tests miss it. vLLM once shipped an 8-bit path that scored
 [13% instead of 91%](https://vllm-project.github.io/2026/04/22/fp8-kvcache.html) on a
 long-prompt test.
 
@@ -104,12 +105,13 @@ statistics.
 
 | GPU | Model | Engine | Cache | Prompt | Finding |
 |---|---|---|---|---|---|
+| RTX 5060 Laptop | Qwen2.5-1.5B | vLLM 0.35.0 | fp8, int8 | 2k to 32k | [fp8 breaks it; two settings do not](docs/qwen25-fp8.md) |
 | RTX 5060 Laptop | Llama-3.2-1B | vLLM 0.35.0 | fp8 | 8k to 64k | [2.6 points of accuracy lost](docs/rtx5060-fp8.md) (1.1 to 4.2) |
 | RTX 5060 Laptop | Llama-3.2-1B | vLLM 0.35.0 | fp8 variants | 64k | [Two avoidable causes](docs/rtx5060-fp8-cause.md) |
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/cause-dark.svg">
-  <img src="docs/img/cause-light.svg" width="760" alt="Probability lost on the right answer at 64k tokens: 12.8 points for regular 8-bit, 7.1 with a 16-bit query, 3.0 with self-scaling 8-bit">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/length-dark.svg">
+  <img src="docs/img/length-light.svg" width="760" alt="Probability lost on the right answer with an 8-bit cache on an RTX 5060: 1.3 points at 8k tokens, 3.2 at 32k and 5.4 at 64k">
 </picture>
 
 **Have a different GPU?** One run adds a row.

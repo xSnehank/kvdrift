@@ -31,6 +31,11 @@ Compared question by question, with the reading of each fixed before the run:
 
 Intervals hold jointly at 95% within each comparison.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/cause-dark.svg">
+  <img src="img/cause-light.svg" width="760" alt="Probability lost on the right answer at 64k tokens: 12.8 points for regular 8-bit, 7.1 with a 16-bit query, 3.0 with self-scaling 8-bit">
+</picture>
+
 ## In practice
 
 On this GPU, for this model, `--attention-backend TRITON_ATTN --kv-cache-dtype
@@ -43,6 +48,8 @@ on a laptop, so treat the times as rough.
 
 ## Limits
 
+- **Do not carry this over to other models.** The setting that does best here,
+  `fp8_per_token_head`, [breaks Qwen2.5-1.5B completely](qwen25-fp8.md).
 - One small model, one GPU, one synthetic task, one context length.
 - The checkpoint has no calibrated scales. With them, the fixed-scale rows may improve.
 - The steps between the 8-bit setups are clear in first-token probability only. The

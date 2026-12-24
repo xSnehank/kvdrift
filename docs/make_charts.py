@@ -24,6 +24,46 @@ CAUSE = [  # docs/rtx5060-fp8-cause.md
     ("Self-scaling 8-bit", "16-bit query, own scales", 3.0, 1.2, 4.8),
 ]
 
+FORMATS = [  # docs/qwen25-fp8.md: (label, note, percent right)
+    ("Uncompressed", "", 99.4),
+    ("fp8", "", 0.6),
+    ("fp8, own scales", "fp8_per_token_head", 0.1),
+    ("fp8, except first layer", "--kv-cache-dtype-skip-layers 0", 98.7),
+    ("int8, own scales", "int8_per_token_head", 97.0),
+]
+
+
+def bars(rows, title, subtitle, axis, ink):
+    width, left, right, top, row = 760, 230, 60, 76, 44
+    bottom = top + row * len(rows)
+    scale = (width - left - right) / 100
+
+    def text(px, py, s, size=14, fill="text", weight=400):
+        return (f'<text x="{px:.1f}" y="{py:.1f}" font-size="{size}" '
+                f'font-weight="{weight}" fill="{ink[fill]}">{s}</text>')
+
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {bottom + 30}" '
+        'font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img" '
+        f'aria-label="{title}. {subtitle}">',
+        text(0, 20, title, 18, weight=600),
+        text(0, 44, subtitle, 13, "muted"),
+    ]
+    for i, (label, note, value) in enumerate(rows):
+        y = top + row * i + row / 2 - 4
+        out.append(text(0, y + (0 if note else 5), label, 14, weight=500))
+        if note:
+            out.append(text(0, y + 16, note, 11, "muted"))
+        w = max(value * scale, 2)
+        r = min(4, w / 2)
+        out.append(f'<path d="M{left} {y - 9}h{w - r:.1f}a{r} {r} 0 0 1 {r} {r}v{18 - 2 * r}'
+                   f'a{r} {r} 0 0 1 -{r} {r}h-{w - r:.1f}z" fill="{ink["mark"]}"/>')
+        out.append(text(left + w + 8, y + 5, f"{value:.1f}%", 14, weight=600))
+    out.append(f'<line x1="{left}" x2="{left}" y1="{top}" y2="{bottom - 8}" '
+               f'stroke="{ink["muted"]}" stroke-width="1"/>')
+    out.append(text(left, bottom + 14, axis, 12, "muted"))
+    return "\n".join([*out, "</svg>"]) + "\n"
+
 
 def chart(rows, title, subtitle, axis, ticks, ink):
     width, left, right, top, row = 760, 190, 40, 84, 52
@@ -67,6 +107,10 @@ def main():
     folder.mkdir(exist_ok=True)
     axis = "Points of probability lost on the first token of the right answer, with 95% intervals"
     for mode, ink in INK.items():
+        (folder / f"formats-{mode}.svg").write_text(bars(
+            FORMATS, "Some 8-bit caches break a model without any error",
+            "Qwen2.5-1.5B in vLLM 0.35.0 on an RTX 5060, prompts of 2k to 32k tokens",
+            "Questions answered correctly, out of 900 per format", ink), encoding="utf-8")
         (folder / f"length-{mode}.svg").write_text(chart(
             LENGTH, "The longer the prompt, the more an 8-bit cache costs",
             "Llama-3.2-1B on an RTX 5060 with vLLM 0.35.0, compared with an uncompressed cache",
