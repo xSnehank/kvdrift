@@ -1,0 +1,35 @@
+# Why does the 8-bit cache lose accuracy on this GPU? (see docs/rtx5060-fp8.md)
+#
+# The loss was measured with FlashInfer's kernels. Here vLLM's own Triton kernels
+# read the same prompts, at the length and on the measure where the loss was
+# clearest: first-token probability at 64k, which fell by 0.054.
+#
+# Decided before running, reading "prob drop":
+#   fp8-triton loses about as much  -> the 8-bit storage is the cause, not the kernel
+#   fp8-triton loses clearly less   -> suspect FlashInfer's kernel
+#   fp8-own-scale loses clearly less than fp8-triton -> the fixed scale of 1.0 is
+#     the cause, and a scale per token and head, computed as it runs, repairs it
+model = "unsloth/Llama-3.2-1B-Instruct"
+lengths = [64512]
+docs = 30
+per_doc = 10
+tasks = ["one"]
+concurrency = 4
+facts = 100
+seed = 1
+
+[server]
+base_url = "http://127.0.0.1:8000"
+startup_timeout = 1800
+
+[[variant]]
+name = "bf16-triton"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "auto"]
+
+[[variant]]
+name = "fp8-triton"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "fp8"]
+
+[[variant]]
+name = "fp8-own-scale"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "fp8_per_token_head"]

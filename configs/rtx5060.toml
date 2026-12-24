@@ -1,0 +1,43 @@
+# For an 8 GB NVIDIA laptop GPU (written for an RTX 5060) running vLLM in WSL2.
+#
+# Memory: this model needs about 2.5 GB for weights and 32 KiB of uncompressed
+# KV cache per token, so 65536 tokens take 2 GiB. The uncompressed baseline is
+# what limits the context length.
+#
+# Changing the model? FlashInfer ships ready-made decode kernels only for models
+# with 1, 2, 4 or 8 query heads per KV head, and none for a 4-bit cache. Anything
+# else needs a CUDA compiler installed. This model has 4.
+#
+# Every variant names FLASHINFER on purpose. Left to choose, vLLM 0.35 runs
+# FlashAttention for the uncompressed cache on this GPU and FlashInfer for the
+# compressed one, so a difference could come from either change.
+model = "unsloth/Llama-3.2-1B-Instruct"
+lengths = [8192, 32768, 64512]
+docs = 20
+per_doc = 20
+concurrency = 4
+facts = "auto"  # found with the uncompressed server; see README
+
+[server]
+base_url = "http://127.0.0.1:8000"
+startup_timeout = 1800  # the first start downloads the model
+
+[[variant]]
+name = "bf16"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "FLASHINFER", "--kv-cache-dtype", "auto"]
+
+# The same server again. Any difference here is noise, not compression.
+[[variant]]
+name = "bf16-again"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "FLASHINFER", "--kv-cache-dtype", "auto"]
+
+[[variant]]
+name = "fp8"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "FLASHINFER", "--kv-cache-dtype", "fp8"]
+
+# If fp8 loses accuracy, enable this. It stores the same 8-bit cache but reads
+# it with different code. If this one is fine, suspect the FlashInfer kernel;
+# if both lose accuracy, suspect the format or its default scale.
+# [[variant]]
+# name = "fp8-triton"
+# command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "fp8"]

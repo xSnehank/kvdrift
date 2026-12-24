@@ -1,0 +1,27 @@
+# Smallest real run: no GPU needed, about 15 minutes on 4 CPU cores.
+# Needs llama-server on PATH and the model file in the current folder:
+#   https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF
+lengths = [3072]
+docs = 8
+per_doc = 5
+concurrency = 1
+
+[server]
+base_url = "http://127.0.0.1:8123"
+
+[[variant]]
+name = "f16"
+command = ["llama-server", "-m", "qwen2.5-0.5b-instruct-q8_0.gguf", "-c", "3072", "-np", "1", "--port", "8123", "-fa", "on", "-ctk", "f16", "-ctv", "f16"]
+
+# The same server again. Any difference here is noise, not compression.
+[[variant]]
+name = "f16-again"
+command = ["llama-server", "-m", "qwen2.5-0.5b-instruct-q8_0.gguf", "-c", "3072", "-np", "1", "--port", "8123", "-fa", "on", "-ctk", "f16", "-ctv", "f16"]
+
+[[variant]]
+name = "q8_0"
+command = ["llama-server", "-m", "qwen2.5-0.5b-instruct-q8_0.gguf", "-c", "3072", "-np", "1", "--port", "8123", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
+
+[[variant]]
+name = "q4_0"
+command = ["llama-server", "-m", "qwen2.5-0.5b-instruct-q8_0.gguf", "-c", "3072", "-np", "1", "--port", "8123", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0"]

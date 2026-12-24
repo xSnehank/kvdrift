@@ -1,0 +1,26 @@
+# A second look at one question, on documents the first runs never used (seed 1):
+# does the 8-bit cache cost Llama-3.2-1B accuracy on an RTX 5060?
+#
+# Decided before running: judge by the "list / all" row alone. If its interval
+# stays above zero, the loss is real. The first runs suggested 2 to 3 points.
+#
+# No second uncompressed server here: it matched the first in both earlier runs.
+model = "unsloth/Llama-3.2-1B-Instruct"
+lengths = [8192, 32768, 64512]
+docs = 50
+per_doc = 10
+concurrency = 4
+facts = 100
+seed = 1
+
+[server]
+base_url = "http://127.0.0.1:8000"
+startup_timeout = 1800  # the first start downloads the model
+
+[[variant]]
+name = "bf16"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "FLASHINFER", "--kv-cache-dtype", "auto"]
+
+[[variant]]
+name = "fp8"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "FLASHINFER", "--kv-cache-dtype", "fp8"]
