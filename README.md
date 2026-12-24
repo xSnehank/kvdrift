@@ -43,10 +43,12 @@ kvdrift run --base-url http://127.0.0.1:8000 --label fp8 --like bf16.jsonl -o fp
 kvdrift compare bf16.jsonl fp8.jsonl
 ```
 
-## First finding
+## Findings
 
 On an RTX 5060, vLLM's 8-bit cache cost a small model 2.6 points of accuracy
 (interval 1.1 to 4.2). Details and limits: [docs/rtx5060-fp8.md](docs/rtx5060-fp8.md).
+Part of the loss comes from an 8-bit query and part from a fixed scale:
+[docs/rtx5060-fp8-cause.md](docs/rtx5060-fp8-cause.md).
 
 ## Read the result
 
