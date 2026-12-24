@@ -10,6 +10,8 @@ command, and check it with `--quick` before the long run. Keep these habits:
 - Start the uncompressed server twice, so the report shows how much is noise.
 - Name the attention backend in every command. Left to choose, vLLM may use
   different code for the compressed and the uncompressed cache.
+- Pass `--generation-config vllm` to vLLM. Some models ship with a repetition penalty,
+  which punishes them for repeating the digits they are asked to repeat.
 - Decide which row you will judge by before you look at the results.
 
 ## Code
