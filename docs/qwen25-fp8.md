@@ -62,6 +62,34 @@ python tools/round_cache_on_cpu.py Qwen/Qwen2.5-1.5B-Instruct
 | fp8_per_token_head | 0 |
 | int8_per_token_head | 6 |
 
+## How large a bias is too large
+
+int8 is not immune, it only takes more. Here the first-layer bias is scaled to other
+sizes and the cache is rounded on a CPU, with one scale per token and head. Each cell is
+20 questions of about 350 tokens. The uncompressed model answered 20 of 20 every time.
+
+| Bias | Step in int8 | int8 right | | Bias | Step in fp8 | fp8 right |
+|---|---|---|---|---|---|---|
+| 316 (as released) | 2.5 | 20 | | 32 | 2.3 | 20 |
+| 395 | 3.1 | 18 | | 64 | 4.6 | 14 |
+| 474 | 3.7 | 19 | | 128 | 9.1 | 10 |
+| 632 | 5.0 | 5 | | 316 (as released) | 22.6 | 0 |
+| 948 | 7.5 | 0 | | | | |
+
+Both formats begin to fail when their steps are about 4 to 5 wide. That supports
+[the explanation given by SRKRZ23](https://github.com/vllm-project/vllm/pull/63081#issuecomment-8041532810)
+on the pull request: the step at the size of the bias decides, so a warning needs a
+different limit for each format. A CPU simulation of one altered model is a guide, not
+a measurement of vLLM.
+
+```bash
+python tools/scan_key_bias.py int8 316 395 474 632 948
+```
+
+```bash
+python tools/scan_key_bias.py fp8 32 64 128 316
+```
+
 ## Limits
 
 - One model of the family, one GPU, one synthetic task.
