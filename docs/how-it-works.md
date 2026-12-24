@@ -40,6 +40,13 @@ will judge by: picking the most striking row afterwards finds effects in noise.
   and 3% passes 90% of the time. Raising `per_doc` is cheap, because the server
   caches each document; raising `docs` costs more but adds independent evidence.
 
+## Predicting trouble without a GPU
+
+`tools/round_cache_on_cpu.py` rounds a model's cache by hand on the CPU, with no
+inference server. It takes a few minutes for a small model and shows whether a number
+format alone breaks it. It needs `torch` and `transformers`, which kvdrift itself does
+not. Its prompts are short, so passing does not show that long prompts are safe.
+
 ## The limits
 
 The task is synthetic retrieval. It is a sensitive probe of whether the cache still

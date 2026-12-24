@@ -1,31 +1,32 @@
-# Does the 8-bit query also hurt a second model? (see docs/rtx5060-fp8-cause.md)
+# An fp8 cache breaks Qwen2.5-1.5B. Does int8 avoid it?
 #
-# Qwen2.5-1.5B at 32k tokens, the longest prompt it supports, in vLLM's Triton
-# attention. Fits in 8 GB: about 3 GB of weights and 1 GB of uncompressed cache.
+# This began as a repeat of rtx5060-query.toml on a second model. A quick check with
+# 4 questions at 32k tokens then showed all three fp8 setups answering nothing
+# correctly. tools/round_cache_on_cpu.py gave the same failure at 350 tokens, traced it
+# to the keys of the first layer, and found two ways around it. So the plan was
+# changed before the full run:
 #
-# Decided before running, reading "prob drop". Above zero means the second file is
-# worse:
+# - shorter prompts are included, to see whether length matters at all
+# - both ways out are included: int8 with its own scales, and fp8 with the first
+#   layer left uncompressed (reported by others for Qwen2.5)
 #
-#   kvdrift compare results/qwen/fp8-cache-only.jsonl results/qwen/fp8.jsonl
-#     interval above zero -> compressing the query harms this model too
-#
-#   kvdrift compare results/qwen/fp8-own-scale.jsonl results/qwen/fp8-cache-only.jsonl
-#     interval above zero -> the format's own scales help this model too
-#
-# Expect a larger loss than with Llama. Others report that Qwen2.5 models suffer
-# from fp8 caches without calibrated scales, whatever the query does.
+# Decided before the full run:
+#   fp8 is REGRESSION at 2048 tokens         -> it fails on short prompts too
+#   int8-own-scale or fp8-skip-first is OK or SMALL LOSS in the "all" row
+#                                            -> it is a working alternative
+#   fp8-cache-only is REGRESSION as well     -> a 16-bit query does not rescue fp8 here
 #
 # --generation-config vllm switches off the repetition penalty this model ships
 # with, which would punish repeating the digits it is asked to repeat.
 #
 # Run it from the project folder, because of the relative path to tools/.
 model = "Qwen/Qwen2.5-1.5B-Instruct"
-lengths = [32768]
-docs = 30
-per_doc = 10
+lengths = [2048, 8192, 32768]
+docs = 25
+per_doc = 12
 tasks = ["one"]
 concurrency = 4
-facts = "auto"
+facts = 50
 seed = 1
 
 [server]
@@ -52,3 +53,11 @@ command = ["python", "tools/serve_triton_bf16_query.py", "serve", "Qwen/Qwen2.5-
 [[variant]]
 name = "fp8-own-scale"
 command = ["vllm", "serve", "Qwen/Qwen2.5-1.5B-Instruct", "--port", "8000", "--max-model-len", "32768", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--generation-config", "vllm", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "fp8_per_token_head"]
+
+[[variant]]
+name = "fp8-skip-first"
+command = ["vllm", "serve", "Qwen/Qwen2.5-1.5B-Instruct", "--port", "8000", "--max-model-len", "32768", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--generation-config", "vllm", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "fp8", "--kv-cache-dtype-skip-layers", "0"]
+
+[[variant]]
+name = "int8-own-scale"
+command = ["vllm", "serve", "Qwen/Qwen2.5-1.5B-Instruct", "--port", "8000", "--max-model-len", "32768", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--generation-config", "vllm", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "int8_per_token_head"]
