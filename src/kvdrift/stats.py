@@ -106,7 +106,7 @@ class Drop:
 
 def mean_drop(pairs: list[tuple[int, float, float]], alpha: float
               ) -> tuple[float, float, float]:
-    """Drop in a per-question number, with a t interval over documents."""
+    """Drop in a per-question probability, with a t interval over documents."""
     by_doc: dict[int, list[float]] = {}
     for doc, base, cand in pairs:
         by_doc.setdefault(doc, []).append(base - cand)
@@ -117,7 +117,8 @@ def mean_drop(pairs: list[tuple[int, float, float]], alpha: float
     center = sum(means) / m
     var = sum((x - center) ** 2 for x in means) / (m - 1)
     half = t_ppf(1.0 - alpha / 2.0, m - 1) * math.sqrt(var / m)
-    return center, center - half, center + half
+    # Probabilities differ by at most 1 either way.
+    return center, max(-1.0, center - half), min(1.0, center + half)
 
 
 def paired_drop(pairs: list[tuple[int, bool, bool]], alpha: float) -> Drop:

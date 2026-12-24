@@ -1,0 +1,35 @@
+name: Share a result
+description: Add a measurement from your GPU, whatever it shows
+title: "Result: "
+labels: [result]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Results that show no loss are as useful as results that do.
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      placeholder: GeForce RTX 5090, 32 GB
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: report.md
+      description: Paste the whole file. It includes the engine version, the commands and the code paths used.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Config
+      description: Paste your .toml, or name the one you used from configs/.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything unusual?
+      description: Other programs using the GPU, failed runs, changed settings.

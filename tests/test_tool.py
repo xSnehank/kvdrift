@@ -4,12 +4,13 @@ import socket
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from kvdrift import report
-from kvdrift.cli import main
+from kvdrift.cli import DEFAULTS, main
 from kvdrift.client import first_token_probability, score
 from kvdrift.prompts import questions
 from kvdrift.server import cause, evidence
@@ -288,3 +289,14 @@ def test_shared_keeps_only_identical_questions():
     assert a == b == [q]
     with pytest.raises(ValueError, match="no question in common"):
         report.shared([q], [other])
+
+
+@pytest.mark.parametrize("path", sorted(Path(__file__).parents[1].glob("configs/*.toml")),
+                         ids=lambda p: p.stem)
+def test_published_configs_are_valid(path):
+    config = tomllib.loads(path.read_text(encoding="utf-8"))
+    names = [v["name"] for v in config.pop("variant")]
+    assert len(names) >= 2 and len(set(names)) == len(names)
+    assert config.pop("server")["base_url"].startswith("http://127.0.0.1:")
+    config.pop("model", None)
+    assert set(config) <= set(DEFAULTS)

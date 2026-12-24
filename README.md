@@ -1,186 +1,128 @@
 # kvdrift
 
-Catches accuracy that an LLM server loses on long prompts when it compresses
-its KV cache.
+[![tests](https://github.com/xSnehank/kvdrift/actions/workflows/tests.yml/badge.svg)](https://github.com/xSnehank/kvdrift/actions/workflows/tests.yml)
+[![license](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 
-Servers such as vLLM and llama.cpp can store the KV cache in 8 or 4 bits to
-save memory. The damage, when there is any, tends to grow with context length, and
-short tests do not see it. vLLM once shipped an 8-bit path that scored 13%
-instead of 91% on a 128k-token retrieval test
-([their write-up](https://vllm-project.github.io/2026/04/22/fp8-kvcache.html)).
+**Does your LLM get worse on long prompts when its KV cache is compressed? Measure it, with error bars.**
 
-kvdrift asks the same questions of the same model with and without compression,
-at several context lengths, and says whether the difference is real.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/length-dark.svg">
+  <img src="docs/img/length-light.svg" width="760" alt="Probability lost on the right answer with an 8-bit cache on an RTX 5060: 1.3 points at 8k tokens, 3.2 at 32k and 5.4 at 64k">
+</picture>
 
-## Use it
+vLLM, llama.cpp and other servers can store the KV cache in 8 or 4 bits to fit more
+tokens in memory. If that costs accuracy, nothing tells you: the server runs, the
+answers look fine, and short tests pass. vLLM once shipped an 8-bit path that scored
+[13% instead of 91%](https://vllm-project.github.io/2026/04/22/fp8-kvcache.html) on a
+long-prompt test.
 
-Needs Python 3.11 or newer and nothing else. It talks to any server with an
-OpenAI-compatible completions endpoint.
+kvdrift asks the same questions of the same model with and without compression, at
+several prompt lengths, and tells you whether the difference is real or just noise.
+
+## Try it without a GPU
+
+You need Linux or WSL, Python 3.11+ and `llama-server` from
+[llama.cpp](https://github.com/ggml-org/llama.cpp).
 
 ```bash
-git clone https://github.com/xSnehank/kvdrift && cd kvdrift && pip install -e .
+git clone https://github.com/xSnehank/kvdrift && cd kvdrift
 ```
 
 ```bash
-kvdrift sweep configs/rtx5060.toml -o results/rtx5060
+python3 -m venv .venv && . .venv/bin/activate && pip install -e .
 ```
 
-`sweep` starts each server in the config, tests it, stops it, and writes
-`report.md`, `report.json`, one `.jsonl` per variant with every answer, and the
-server logs. The first variant is the baseline.
+```bash
+kvdrift sweep configs/demo-cpu.toml -o results/demo
+```
 
-If a server is already running, use `run` and `compare`:
+This downloads a small model (680 MB) and compares an uncompressed cache with a 4-bit
+one. It takes about five minutes on four CPU cores, and finds a serious problem:
+
+```
+| task | context | baseline | candidate | drop (interval)         | verdict    |
+| ---- | ------- | -------- | --------- | ----------------------- | ---------- |
+| list | 1024    | 98.3%    | 1.7%      | +96.7 (+76.4 to +100.0) | REGRESSION |
+| one  | 1024    | 100.0%   | 16.7%     | +83.3 (+5.2 to +100.0)  | REGRESSION |
+```
+
+(Some columns left out.) The loss depends on the model: Llama-3.2-1B copes far better
+with the same setting.
+
+## Test your own server
+
+With servers that are already running, any OpenAI-compatible completions endpoint works:
 
 ```bash
 kvdrift run --base-url http://127.0.0.1:8000 --label bf16 -o bf16.jsonl
 ```
 
 ```bash
-kvdrift run --base-url http://127.0.0.1:8000 --label fp8 --like bf16.jsonl -o fp8.jsonl
+kvdrift run --base-url http://127.0.0.1:8001 --label fp8 --like bf16.jsonl -o fp8.jsonl
 ```
 
 ```bash
 kvdrift compare bf16.jsonl fp8.jsonl
 ```
 
-## Findings
+To have kvdrift start, test and stop each server for you, describe them in a config:
 
-On an RTX 5060, vLLM's 8-bit cache cost a small model 2.6 points of accuracy
-(interval 1.1 to 4.2). Details and limits: [docs/rtx5060-fp8.md](docs/rtx5060-fp8.md).
-Part of the loss comes from an 8-bit query and part from a fixed scale:
-[docs/rtx5060-fp8-cause.md](docs/rtx5060-fp8-cause.md).
+```toml
+model = "unsloth/Llama-3.2-1B-Instruct"
+lengths = [8192, 32768]
 
-## Read the result
+[server]
+base_url = "http://127.0.0.1:8000"
+
+[[variant]]            # the first one is the baseline
+name = "bf16"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--attention-backend", "FLASHINFER"]
+
+[[variant]]
+name = "fp8"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--attention-backend", "FLASHINFER", "--kv-cache-dtype", "fp8"]
+```
+
+Ready-made configs are in [`configs/`](configs). For an RTX 50 laptop on Windows, follow
+the [step-by-step setup](docs/rtx50-setup.md).
+
+## Read the verdict
 
 | Verdict | Meaning | Exit code |
 |---|---|---|
-| `OK` | The data rules out a drop bigger than `max_drop` (5 points by default) | 0 |
-| `SMALL LOSS` | A real drop, but the data rules out one bigger than `max_drop` | 0 |
-| `REGRESSION` | A real drop, and the measured size is above `max_drop` | 1 |
-| `INCONCLUSIVE` | Too little data to say. Raise `docs` | 2 |
-| `NO SIGNAL` | The uncompressed model already fails the task, so a drop could hide. Use fewer `facts`, shorter `lengths` or a stronger model | 2 |
+| `OK` | A drop bigger than your limit (5 points by default) is ruled out | 0 |
+| `SMALL LOSS` | A real drop, but smaller than your limit | 0 |
+| `REGRESSION` | A real drop, measured above your limit | 1 |
+| `INCONCLUSIVE` | Not enough data to say | 2 |
+| `NO SIGNAL` | The uncompressed model already fails, so a drop could hide | 2 |
 
-An error exits with 3. If one variant fails to start, the others are still
-reported.
+Too little data is never reported as a pass, so the exit code is safe to use in CI.
+Errors exit with 3. [How it works](docs/how-it-works.md) covers the test and the
+statistics.
 
-The `one` task asks for one record, `list` for five in a row. Later items in
-`list` are looked up while generating, so they exercise the decode kernel,
-which is often different code from the prefill kernel.
+## Results so far
 
-Each document is a list of facts such as "The magic number for amber-falcon is
-4821973", padded with filler to the wanted length. More facts make the task
-harder. By default (`facts = "auto"`) kvdrift first tries the uncompressed server
-on separate documents and takes the largest number of facts at which it still
-scores 75%. If it never gets there, kvdrift uses its best setting, as long as that
-is above 40%. Otherwise it leaves the length out, and the report says so.
-The compressed servers play no part in that choice.
+| GPU | Model | Engine | Cache | Prompt | Finding |
+|---|---|---|---|---|---|
+| RTX 5060 Laptop | Llama-3.2-1B | vLLM 0.35.0 | fp8 | 8k to 64k | [2.6 points of accuracy lost](docs/rtx5060-fp8.md) (1.1 to 4.2) |
+| RTX 5060 Laptop | Llama-3.2-1B | vLLM 0.35.0 | fp8 variants | 64k | [Two avoidable causes](docs/rtx5060-fp8-cause.md) |
 
-"First-token prob" is the average probability the model put on the right first
-token. It usually moves before answers start to flip. An interval that stays above
-zero means the compressed cache really is less sure of itself, even if the answers
-still come out right.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/cause-dark.svg">
+  <img src="docs/img/cause-light.svg" width="760" alt="Probability lost on the right answer at 64k tokens: 12.8 points for regular 8-bit, 7.1 with a 16-bit query, 3.0 with self-scaling 8-bit">
+</picture>
 
-With several lengths, the `all` rows pool them. Decide before a run which row you
-will judge by: picking the most striking row afterwards finds effects in noise.
+**Have a different GPU?** One run adds a row.
+[Share your result](https://github.com/xSnehank/kvdrift/issues/new?template=gpu-result.yml),
+whatever it shows.
 
-## On an RTX 5060 laptop
+## Limits
 
-vLLM does not run on Windows directly, so everything below happens in WSL2
-(Ubuntu), not in PowerShell. Keep about 30 GB of disk free.
+The test is synthetic: finding facts in long documents. It shows whether the cache still
+holds what was written to it, not how good a model is overall. Results apply to the GPU,
+engine version and model they were measured on, because the same setting can run
+different code elsewhere.
 
-1. In PowerShell as administrator, install Ubuntu. Restart if it asks, then
-   open "Ubuntu" from the Start menu and pick a username and password.
+## Contributing
 
-   ```powershell
-   wsl --install -d Ubuntu-24.04
-   ```
-
-2. In the Ubuntu window, get this project.
-
-   ```bash
-   git clone https://github.com/xSnehank/kvdrift ~/kvdrift && cd ~/kvdrift
-   ```
-
-3. Install the C compiler that vLLM uses at startup. A fresh Ubuntu has none.
-
-   ```bash
-   sudo apt update && sudo apt install -y build-essential
-   ```
-
-   Then install vLLM and kvdrift. The script checks the compiler, GPU, driver
-   and disk first, and is safe to run again if it stops.
-
-   ```bash
-   bash setup-wsl.sh
-   ```
-
-4. Switch to the new environment. Do this in every new Ubuntu window.
-
-   ```bash
-   source ~/kvdrift-env/bin/activate
-   ```
-
-5. Check that every server starts, before the long run.
-
-   ```bash
-   kvdrift sweep configs/rtx5060.toml -o results/quick --quick
-   ```
-
-6. Run the real test.
-
-   ```bash
-   kvdrift sweep configs/rtx5060.toml -o results/rtx5060
-   ```
-
-Close games and other programs that use the GPU first. All three servers in this
-config have been started on an RTX 5060 laptop GPU (8 GB, driver 621). If one runs
-out of memory, lower `--max-model-len` and `lengths` together.
-
-Keep the laptop plugged in and stop Windows from sleeping during the full run.
-Each server's answers are saved as soon as it finishes.
-
-What this GPU can and cannot show, from reading vLLM 0.35:
-
-- It reads an 8-bit cache by converting it back to 16 bits, with the query kept
-  in 16 bits. H100-class GPUs can also compute in 8 bits directly. The losses
-  reported on those GPUs ([example](https://arxiv.org/abs/2611.30027)) come
-  partly from that path, so **an `OK` here says nothing about an H100**.
-- It does cover the consumer Blackwell path, which has its own kernels.
-- vLLM uses a scale of 1.0 for the compressed cache unless the checkpoint
-  carries calibrated scales. This config uses an uncalibrated checkpoint.
-
-The report lists the log lines that say which attention code ran. Check them
-before drawing conclusions: the same flag means different kernels on different
-GPUs.
-
-## How the statistics work
-
-- Both variants get byte-identical prompts, checked by hash, and answers are
-  compared pair by pair.
-- Questions about the same document are not independent. The interval is the
-  wider of a t interval over documents and an exact interval over questions.
-- The error rate is split across every row in the report, so adding lengths or
-  variants does not add false alarms.
-- Run the baseline twice, as the configs do. If the second copy is not `OK`,
-  do not trust the other rows.
-- In simulation, with 6 rows and 20 documents of 10 answers, a 25% flip rate is
-  flagged almost every time, an 8% rate is mostly `INCONCLUSIVE`, and a 3% rate
-  is never flagged. With 50 answers per document, 8% is flagged 85% of the time
-  and 3% passes 90% of the time. Raising `per_doc` is cheap, because the server
-  caches each document; raising `docs` costs more but adds independent evidence.
-
-Limits: the task is synthetic retrieval. It is a sensitive probe of whether the
-cache still holds what was written, not a measure of overall model quality.
-
-## Develop
-
-```bash
-pip install -e '.[dev]' && pytest
-```
-
-`configs/llamacpp-cpu.toml` runs the whole thing against a real engine without
-a GPU.
-
-## License
-
-[Apache License 2.0](LICENSE)
+See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under [Apache 2.0](LICENSE).

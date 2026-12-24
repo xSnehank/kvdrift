@@ -1,0 +1,23 @@
+# See kvdrift catch a real accuracy loss, without a GPU.
+#
+# Needs llama-server (part of llama.cpp) on PATH. The first start downloads the
+# model, about 680 MB. After that it takes about five minutes on four CPU cores.
+#
+# This small model breaks completely with a 4-bit cache, while an 8-bit cache does
+# it no measurable harm (try q8_0 in place of q4_0).
+lengths = [1024]
+docs = 4
+per_doc = 3
+facts = 25
+concurrency = 1
+
+[server]
+base_url = "http://127.0.0.1:8123"
+
+[[variant]]
+name = "uncompressed"
+command = ["llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-fa", "on", "-ctk", "f16", "-ctv", "f16"]
+
+[[variant]]
+name = "4-bit"
+command = ["llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0"]

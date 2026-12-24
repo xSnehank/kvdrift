@@ -5,7 +5,7 @@ from scipy import stats as sp
 
 from kvdrift.stats import (
     INCONCLUSIVE, NO_SIGNAL, OK, REGRESSION, beta_ppf, binom_lower, binom_upper,
-    paired_drop, t_ppf, verdict,
+    mean_drop, paired_drop, t_ppf, verdict,
 )
 
 
@@ -76,3 +76,9 @@ def test_false_alarms_and_detection():
     assert calls[0.02].count(REGRESSION) <= 3
     assert calls[0.35].count(REGRESSION) >= 290
     assert calls[0.35].count(OK) == 0
+
+
+def test_probability_interval_stays_possible():
+    point, low, high = mean_drop([(0, 1.0, 0.1), (1, 1.0, 0.8)], 0.01)
+    assert point == pytest.approx(0.55)
+    assert (low, high) == (-1.0, 1.0)
