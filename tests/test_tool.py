@@ -279,3 +279,12 @@ def test_a_small_real_loss_is_named_but_passes():
     assert row["verdict"] == "SMALL LOSS" and row["low"] > 0
     assert report.exit_code([row["verdict"], "OK"]) == 0
     assert "SMALL LOSS" in report.table([row])
+
+
+def test_shared_keeps_only_identical_questions():
+    q = {"id": "one/1/0/0", "digest": "x"}
+    other = {"id": "one/1/0/1", "digest": "y"}
+    a, b = report.shared([q, other], [q, other | {"digest": "z"}])
+    assert a == b == [q]
+    with pytest.raises(ValueError, match="no question in common"):
+        report.shared([q], [other])

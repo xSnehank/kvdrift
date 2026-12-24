@@ -26,6 +26,15 @@ def load(path: Path) -> tuple[dict, list[dict]]:
     return header, records
 
 
+def shared(first: list[dict], second: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The questions found in both runs with the very same prompt."""
+    common = {(r["id"], r["digest"]) for r in first} & {(r["id"], r["digest"]) for r in second}
+    if not common:
+        raise ValueError("the two runs have no question in common")
+    return ([r for r in first if (r["id"], r["digest"]) in common],
+            [r for r in second if (r["id"], r["digest"]) in common])
+
+
 def compare(baseline: list[dict], candidate: list[dict], *, max_drop: float,
             min_baseline: float, confidence: float, comparisons: int = 1) -> list[dict]:
     """One row per task and length, plus one per task over all lengths.

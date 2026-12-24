@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kvdrift"
-version = "0.6.0"
+version = "0.7.0"
 description = "Catch long-context accuracy loss when an LLM server compresses its KV cache"
 readme = "README.md"
 license = "Apache-2.0"

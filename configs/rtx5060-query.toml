@@ -1,0 +1,38 @@
+# Is it the 8-bit cache or the 8-bit query that costs accuracy in Triton attention?
+#
+# rtx5060-cause.toml found, at 64k, a drop in first-token probability of 0.128 for
+# fp8 and 0.030 for fp8 with its own scales. Those differ in two ways: the scales,
+# and the query, which is 8-bit only in the first. This adds the missing case: an
+# 8-bit cache with the fixed scale and a 16-bit query. Same prompts as that run.
+#
+# Decided before running, reading "prob drop". Above zero means the second file
+# is worse:
+#
+#   kvdrift compare results/query/fp8-cache-only.jsonl results/cause/fp8-triton.jsonl
+#     interval above zero -> compressing the query does harm
+#
+#   kvdrift compare results/cause/fp8-own-scale.jsonl results/query/fp8-cache-only.jsonl
+#     interval above zero -> the format's own scales help as well
+#
+# Run it from the project folder, because of the relative path to tools/.
+model = "unsloth/Llama-3.2-1B-Instruct"
+lengths = [64512]
+docs = 30
+per_doc = 10
+tasks = ["one"]
+concurrency = 4
+facts = 100
+seed = 1
+
+[server]
+base_url = "http://127.0.0.1:8000"
+startup_timeout = 1800
+
+# The uncompressed server once more, as a check against the earlier run.
+[[variant]]
+name = "bf16-triton-again"
+command = ["vllm", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "auto"]
+
+[[variant]]
+name = "fp8-cache-only"
+command = ["python", "tools/serve_triton_bf16_query.py", "serve", "unsloth/Llama-3.2-1B-Instruct", "--port", "8000", "--max-model-len", "65536", "--max-num-seqs", "4", "--max-num-batched-tokens", "4096", "--gpu-memory-utilization", "0.85", "--attention-backend", "TRITON_ATTN", "--kv-cache-dtype", "fp8"]

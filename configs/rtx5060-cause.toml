@@ -7,8 +7,11 @@
 # Decided before running, reading "prob drop":
 #   fp8-triton loses about as much  -> the 8-bit storage is the cause, not the kernel
 #   fp8-triton loses clearly less   -> suspect FlashInfer's kernel
-#   fp8-own-scale loses clearly less than fp8-triton -> the fixed scale of 1.0 is
-#     the cause, and a scale per token and head, computed as it runs, repairs it
+#   fp8-own-scale loses clearly less than fp8-triton -> that format is better
+#
+# Correction after the run: this cannot say *why* fp8-own-scale is better. It has
+# its own scales, but it also keeps the query in 16 bits, while fp8-triton turns
+# the query into 8 bits too. rtx5060-query.toml separates the two.
 model = "unsloth/Llama-3.2-1B-Instruct"
 lengths = [64512]
 docs = 30

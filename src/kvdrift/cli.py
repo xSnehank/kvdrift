@@ -100,6 +100,9 @@ def cmd_compare(args) -> int:
     if head_a["model"] != head_b["model"]:
         print(f"warning: models differ: {head_a['model']} and {head_b['model']}",
               file=sys.stderr)
+    if args.shared:
+        a, b = report.shared(a, b)
+        print(f"comparing the {len(a)} questions both runs asked", file=sys.stderr)
     rows = report.compare(a, b, max_drop=args.max_drop, confidence=args.confidence,
                           min_baseline=args.min_baseline)
     print(f"{head_a['label']} -> {head_b['label']}\n\n{report.table(rows)}")
@@ -224,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("compare", help="compare two result files")
     p.add_argument("baseline", type=Path)
     p.add_argument("candidate", type=Path)
+    p.add_argument("--shared", action="store_true",
+                   help="use only the questions both runs asked")
     gate(p)
     p.set_defaults(func=cmd_compare)
 
