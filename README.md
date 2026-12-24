@@ -178,3 +178,7 @@ pip install -e '.[dev]' && pytest
 
 `configs/llamacpp-cpu.toml` runs the whole thing against a real engine without
 a GPU.
+
+## License
+
+[Apache License 2.0](LICENSE)
