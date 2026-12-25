@@ -1,0 +1,112 @@
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+index ecd14c6..46736e7 100644
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -7,11 +7,15 @@
+ 
+ #include <algorithm>
+ #include <cassert>
++#include <charconv>
+ #include <cmath>
+ #include <cstring>
+ #include <limits>
+ #include <map>
++#include <set>
++#include <sstream>
+ #include <stdexcept>
++#include <string>
+ #include <unordered_map>
+ 
+ #if defined(__linux__) || defined(__APPLE__)
+@@ -68,6 +72,23 @@ static void ggml_gen_hadamard(ggml_tensor * tensor) {
+ // llama_kv_cache
+ //
+ 
++// experiment only: comma-separated layers to keep in F16, for example LLAMA_KV_F16_LAYERS_K=0,5
++static std::set<uint32_t> kv_f16_layers(const char * env, uint32_t n_layer) {
++    std::set<uint32_t> res;
++    const char * val = getenv(env);
++    std::stringstream ss(val ? val : "");
++    for (std::string item; std::getline(ss, item, ',');) {
++        uint32_t il = 0;
++        const char * end = item.data() + item.size();
++        const auto [ptr, ec] = std::from_chars(item.data(), end, il);
++        if (ec != std::errc() || ptr != end || il >= n_layer) {
++            throw std::runtime_error(format("%s: invalid layer '%s', the model has %u layers", env, item.c_str(), n_layer));
++        }
++        res.insert(il);
++    }
++    return res;
++}
++
+ llama_kv_cache::llama_kv_cache(
+         const llama_model & model,
+                      bool   no_alloc,
+@@ -109,6 +130,9 @@ llama_kv_cache::llama_kv_cache(
+ 
+     const uint32_t n_layer = hparams.n_layer_all;
+ 
++    const auto f16_layers_k = kv_f16_layers("LLAMA_KV_F16_LAYERS_K", n_layer);
++    const auto f16_layers_v = kv_f16_layers("LLAMA_KV_F16_LAYERS_V", n_layer);
++
+     // define a comparator for the buft -> ctx map to ensure that the order is well-defined:
+     struct ggml_backend_buft_comparator {
+         bool operator()(const ggml_backend_buffer_type_t & lhs, const ggml_backend_buffer_type_t & rhs) const {
+@@ -260,8 +284,15 @@ llama_kv_cache::llama_kv_cache(
+         const bool has_k = true;
+         const bool has_v = !is_mla;
+ 
+-        ggml_tensor * k = has_k ? ggml_new_tensor_3d(ctx, type_k, n_embd_k_gqa, kv_size, n_stream) : nullptr;
+-        ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, type_v, n_embd_v_gqa, kv_size, n_stream) : nullptr;
++        const ggml_type type_k_il = f16_layers_k.count(il) ? GGML_TYPE_F16 : type_k;
++        const ggml_type type_v_il = f16_layers_v.count(il) ? GGML_TYPE_F16 : type_v;
++
++        ggml_tensor * k = has_k ? ggml_new_tensor_3d(ctx, type_k_il, n_embd_k_gqa, kv_size, n_stream) : nullptr;
++        ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, type_v_il, n_embd_v_gqa, kv_size, n_stream) : nullptr;
++
++        if (type_k_il != type_k || type_v_il != type_v) {
++            LLAMA_LOG_WARN("%s: layer %d has its own type: K (%s), V (%s)\n", __func__, il, ggml_type_name(type_k_il), ggml_type_name(type_v_il));
++        }
+ 
+         has_k && ggml_format_name(k, "cache_%sk_l%d", name_tag, il);
+         has_v && ggml_format_name(v, "cache_%sv_l%d", name_tag, il);
+@@ -477,7 +508,9 @@ void llama_kv_cache::init_rotation(const char * name_tag) {
+         for (bool is_k : { true, false }) {
+             const uint32_t n_rot = is_k ? n_rot_k : n_rot_v;
+             auto * cache = is_k ? layer.k : layer.v;
+-            if (!n_rot || !cache) {
++            // a layer kept in F16 does not need the rotation, except for the lightning indexer keys
++            const bool keep_f16 = cache && cache->type == GGML_TYPE_F16 && !(is_k && model.lid_k_hdmd());
++            if (!n_rot || !cache || keep_f16) {
+                 continue;
+             }
+ 
+@@ -1610,22 +1643,22 @@ ggml_tensor * llama_kv_cache::get_v(ggml_context * ctx, int32_t il, uint32_t n_k
+ }
+ 
+ ggml_tensor * llama_kv_cache::get_k_scale(int32_t il) const {
+-    if (!ggml_needs_scale(type_k())) {
++    const int32_t ikv = map_layer_ids.at(il);
++
++    if (!ggml_needs_scale(layers[ikv].k->type)) {
+         return nullptr;
+     }
+ 
+-    const int32_t ikv = map_layer_ids.at(il);
+-
+     return layers[ikv].k_scale;
+ }
+ 
+ ggml_tensor * llama_kv_cache::get_v_scale(int32_t il) const {
+-    if (!ggml_needs_scale(type_v())) {
++    const int32_t ikv = map_layer_ids.at(il);
++
++    if (!ggml_needs_scale(layers[ikv].v->type)) {
+         return nullptr;
+     }
+ 
+-    const int32_t ikv = map_layer_ids.at(il);
+-
+     return layers[ikv].v_scale;
+ }
+ 

@@ -1,0 +1,60 @@
+# Does keeping the first layer of the cache uncompressed save Qwen2.5-0.5B from
+# llama.cpp's 4-bit cache? Runs on a CPU.
+#
+# Needs a llama-server built from llama.cpp 5090ef2 with
+# tools/llamacpp-keep-layers.patch, which reads LLAMA_KV_F16_LAYERS_K and _V. Without
+# the patch those variables do nothing, and the "kept" rows repeat "4-bit".
+#
+# Decided before running, from the measured drop in both tasks:
+# - Rescued: "4-bit" loses more than 5 points and "layer 0 kept" loses 5 or less.
+# - Layer 0 is special only if "layer 12 kept" still loses more than 5.
+# - A new option is worth proposing only if two things llama.cpp already has do not
+#   work as well: "rotation off", and "q4_1", which takes the same memory as q4_0 with
+#   one of 24 layers in f16 (5.0 bits per value).
+# - If "uncompressed again" differs from "uncompressed", nothing here can be judged.
+# 30 questions per task can show a collapse but cannot prove a small loss absent, so a
+# good row may read INCONCLUSIVE. A rescue needs a second run with another seed.
+lengths = [1024]
+docs = 10
+per_doc = 3
+facts = 25
+concurrency = 1
+
+[server]
+base_url = "http://127.0.0.1:8123"
+
+[[variant]]
+name = "uncompressed"
+command = ["llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "f16", "-ctv", "f16"]
+
+[[variant]]
+name = "uncompressed again"
+command = ["llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "f16", "-ctv", "f16"]
+
+[[variant]]
+name = "4-bit"
+command = ["llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0"]
+
+[[variant]]
+name = "layer 0 kept"
+command = ["env", "LLAMA_KV_F16_LAYERS_K=0", "LLAMA_KV_F16_LAYERS_V=0", "llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0"]
+
+[[variant]]
+name = "layer 0 keys kept"
+command = ["env", "LLAMA_KV_F16_LAYERS_K=0", "llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0"]
+
+[[variant]]
+name = "layer 12 kept"
+command = ["env", "LLAMA_KV_F16_LAYERS_K=12", "LLAMA_KV_F16_LAYERS_V=12", "llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0"]
+
+[[variant]]
+name = "rotation off"
+command = ["env", "LLAMA_ATTN_ROT_DISABLE=1", "llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0"]
+
+[[variant]]
+name = "q4_1"
+command = ["llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "q4_1", "-ctv", "q4_1"]
+
+[[variant]]
+name = "q5_0"
+command = ["llama-server", "-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0", "-c", "1024", "-np", "1", "--port", "8123", "-lv", "4", "-fa", "on", "-ctk", "q5_0", "-ctv", "q5_0"]

@@ -17,7 +17,7 @@ from kvdrift.client import Client, ServerError
 # kernels on different GPUs, so a result means little without this.
 EVIDENCE = re.compile(
     r"attention backend|kv.?cache.?dtype|store kv cache|xqa|trtllm"
-    r"|GPU KV cache size|llama_kv_cache.*size", re.I)
+    r"|GPU KV cache size|llama_kv_cache.*(size|own type|n_rot)", re.I)
 
 
 def _stop(process: subprocess.Popen) -> None:
